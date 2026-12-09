@@ -25,9 +25,14 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('pizza-rechner-') && k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
+    caches.keys().then(keys => {
+      // Seiten, die noch von Versionen vor 6 stammen, haben keinen Update-Code – die einmal selbst neu laden
+      const legacy = keys.some(k => /^pizza-rechner-v[1-5]$/.test(k));
+      return Promise.all(keys.filter(k => k.startsWith('pizza-rechner-') && k !== CACHE).map(k => caches.delete(k)))
+        .then(() => self.clients.claim())
+        .then(() => legacy ? self.clients.matchAll({ type: 'window' }) : [])
+        .then(list => Promise.all(list.map(c => c.navigate ? c.navigate(c.url).catch(() => {}) : null)));
+    })
   );
 });
 
@@ -56,7 +61,8 @@ self.addEventListener('fetch', e => {
         return res;
       })
       .catch(() =>
-        caches.match(req, { ignoreSearch: true })
+        caches.match(req)
+          .then(hit => hit || caches.match(req, { ignoreSearch: true }))
           .then(hit => hit || (req.mode === 'navigate' ? caches.match('./') : undefined))
           .then(hit => hit || Response.error())
       )

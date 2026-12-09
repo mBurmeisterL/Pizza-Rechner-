@@ -613,6 +613,7 @@ function fmtDayLong(date) {
 const sheet = $('#sheet');
 let sheetOnDone = null;
 let sheetReturnFocus = null;
+let onSheetClosed = null; // wird nach dem Schließen aufgerufen (z. B. für ein aufgeschobenes Neuladen)
 
 function openSheet({ title, doneLabel = 'Fertig', body, onOpen, onDone }) {
   $('#sheetTitle').textContent = title;
@@ -629,7 +630,11 @@ function openSheet({ title, doneLabel = 'Fertig', body, onOpen, onDone }) {
 function closeSheet() {
   sheet.classList.remove('open');
   document.body.style.overflow = '';
-  setTimeout(() => { if (!sheet.classList.contains('open')) sheet.hidden = true; }, 380);
+  setTimeout(() => {
+    if (sheet.classList.contains('open')) return;
+    sheet.hidden = true;
+    if (onSheetClosed) onSheetClosed();
+  }, 380);
   if (sheetReturnFocus && sheetReturnFocus.focus) sheetReturnFocus.focus();
 }
 
@@ -1478,7 +1483,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
   if (sw.startMessages) sw.startMessages();
   window.addEventListener('hashchange', () => { if (reloadPending && !isBusy()) reloadNow(); });
-  sheet.addEventListener('transitionend', () => { if (reloadPending && !isBusy()) reloadNow(); });
+  onSheetClosed = () => { if (reloadPending && !isBusy()) reloadNow(); }; // nicht über transitionend: fehlt bei „Bewegung reduzieren“
 
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     // iPhone-Apps vom Home-Bildschirm laden beim Zurückholen nicht neu – dann selbst nach Updates fragen
