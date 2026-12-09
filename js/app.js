@@ -9,6 +9,8 @@
    ========================================================================= */
 
 const STORAGE_KEY = 'pizzaRechner.v1';
+// Bei jeder neuen Version erhöhen – gleiche Nummer wie VERSION in sw.js und ?v= in index.html
+const APP_VERSION = '6';
 const SHORTCUT_NAME = 'Pizza Erinnerungen';
 const FLEX_STEP_MIN = 15;     // Raster, in dem flexible Ruhezeiten verlängert werden
 const PRESENCE_MIN = 5;       // so lange musst du bei passiven Schritten "da sein" (z. B. Teig in den Kühlschrank)
@@ -1452,7 +1454,36 @@ function renderSettings() {
 data = load();
 save();
 route();
+$$('.app-version').forEach(el => { el.textContent = 'Version ' + APP_VERSION; });
 
+// Offline-Speicher. Sobald eine neue Version veröffentlicht ist, wird sie beim nächsten Öffnen
+// (oder wenn die App aus dem Hintergrund kommt) geladen und die Seite einmal neu geladen –
+// außer man bearbeitet gerade etwas, dann erst danach.
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const sw = navigator.serviceWorker;
+  let hasController = !!sw.controller;
+  let reloadPending = false;
+  const isBusy = () => /^#\/(neu|bearbeiten)/.test(location.hash) || sheet.classList.contains('open');
+  const reloadNow = () => { reloadPending = false; location.reload(); };
+
+  // Neuer Offline-Speicher aktiv → nach seiner Version fragen; nur neu laden, wenn diese Seite veraltet ist
+  sw.addEventListener('controllerchange', () => {
+    if (!hasController) { hasController = true; return; } // allererster Besuch: nichts neu laden
+    if (sw.controller) sw.controller.postMessage('version');
+  });
+  sw.addEventListener('message', e => {
+    if (!e.data || e.data.type !== 'version' || e.data.version === APP_VERSION) return;
+    if (isBusy()) { reloadPending = true; return; }
+    reloadNow();
+  });
+  if (sw.startMessages) sw.startMessages();
+  window.addEventListener('hashchange', () => { if (reloadPending && !isBusy()) reloadNow(); });
+  sheet.addEventListener('transitionend', () => { if (reloadPending && !isBusy()) reloadNow(); });
+
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    // iPhone-Apps vom Home-Bildschirm laden beim Zurückholen nicht neu – dann selbst nach Updates fragen
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  }).catch(() => {});
 }
